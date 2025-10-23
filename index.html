@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>말씀을 새기다 (동기화 PWA)</title> <link rel="manifest" href="./manifest_bible.json">
+    <meta name="theme-color" content="#5a2d82"> <style>
+        /* --- 1. 기본 및 다크 모드 스타일 --- */
+        :root {
+            --bg-color: #f4f4f9; --text-color: #333; --card-bg: #ffffff;
+            --border-color: #ddd; --primary-color: #5a2d82; --primary-text: #ffffff; /* 기본 색상 변경 */
+            --danger-color: #dc3545; --secondary-color: #6c757d; --success-color: #28a745;
+        }
+        body.dark-mode {
+            --bg-color: #2c2c2c; --text-color: #f1f1f1; --card-bg: #444;
+            --border-color: #555; --primary-color: #a37dd1; --primary-text: #2c2c2c; /* 다크 모드 색상 변경 */
+            --danger-color: #ff7b72; --secondary-color: #aaa; --success-color: #7ee787;
+        }
+
+        /* --- 2. 기본 레이아웃 --- */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+            background-color: var(--bg-color); color: var(--text-color); margin: 0; padding: 20px;
+            display: flex; justify-content: center; align-items: flex-start; min-height: 100vh; box-sizing: border-box;
+        }
+        .container { width: 100%; max-width: 95vw; margin: 0 auto; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .header h1 { font-size: 2em; margin: 0; }
+        .card {
+            background-color: var(--card-bg); border-radius: 8px; border: 1px solid var(--border-color);
+            padding: 25px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+        }
+
+        /* --- 3. Google Drive 동기화 --- */
+        .sync-card { display: flex; gap: 10px; align-items: center; }
+        .sync-card input { flex-grow: 1; }
+        .sync-card button { white-space: nowrap; }
+
+        /* --- 4. 암송 영역 --- */
+        .memorizer {
+            text-align: center; min-height: 350px; display: flex; flex-direction: column;
+            justify-content: center; margin-bottom: 20px;
+        }
+        #verse-reference { /* 성경 구절 참조 */
+             font-size: 2.2em; font-weight: 600; margin-bottom: 20px;
+        }
+        #verse-text { /* 성경 본문 */
+            font-size: 1.8em; line-height: 1.7;
+        }
+        .navigation { display: flex; justify-content: space-between; margin-top: 25px; }
+
+        /* --- 5. 로컬 추가 폼 --- */
+        .add-form, .bulk-add-form {
+            display: none; flex-direction: column; gap: 15px; margin-top: 20px;
+        }
+        .add-form.active, .bulk-add-form.active { display: flex; }
+        .form-group { display: flex; gap: 10px; } /* 성경 앱용 폼 그룹 */
+        .form-group input[type="text"] { flex-grow: 1; } /* 성경 이름 입력창 늘리기 */
+        .form-group input[type="number"], .form-group input[type="text"][placeholder*="절"] { width: 80px; } /* 장, 절 입력창 크기 */
+        .form-actions { display: flex; gap: 10px; justify-content: flex-end; }
+        .bulk-add-form textarea { min-height: 200px; resize: vertical; }
+        .bulk-add-form .instructions {
+            font-size: 0.9em; color: var(--secondary-color); margin: -5px 0 0 0;
+            padding: 10px; background-color: var(--bg-color); border-radius: 5px;
+        }
+        .bulk-options { display: flex; justify-content: space-between; align-items: center; }
+
+        /* --- 6. 입력 필드 및 버튼 (공통) --- */
+        input[type="text"], input[type="number"], input[type="url"], textarea {
+            width: 100%; padding: 10px; border: 1px solid var(--border-color);
+            border-radius: 5px; background-color: var(--bg-color); color: var(--text-color); box-sizing: border-box;
+        }
+        button {
+            padding: 10px 15px; border: none; border-radius: 5px; cursor: pointer;
+            font-weight: 600; transition: background-color 0.2s, opacity 0.2s;
+        }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn { background-color: var(--bg-color); color: var(--text-color); border: 1px solid var(--border-color); }
+        .btn:hover { background-color: var(--border-color); }
+        .btn-primary { background-color: var(--primary-color); color: var(--primary-text); border: 1px solid var(--primary-color); }
+        .btn-primary:hover { opacity: 0.8; }
+        .btn-danger { background-color: var(--danger-color); color: #fff; border: 1px solid var(--danger-color); }
+        .btn-danger:hover { opacity: 0.8; }
+        .btn-success { background-color: var(--success-color); color: #fff; border: 1px solid var(--success-color); }
+        .add-controls { display: flex; gap: 10px; margin-bottom: 20px; }
+        .add-controls button { flex: 1; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="header">
+            <h1>말씀을 새기다</h1>
+            <button id="btn-dark-mode" class="btn">🌙 다크 모드</button>
+        </div>
+
+        <div class="card memorizer">
+            <div id="verse-reference">Apps Script URL을 입력하고 동기화 해주세요.</div>
+            <div id="verse-text"></div>
+            <div class="navigation">
+                <button id="btn-prev" class="btn">이전</button>
+                <button id="btn-next" class="btn">다음</button>
+            </div>
+        </div>
+
+        <p style="font-size: 0.9em; text-align: center; color: var(--secondary-color);">
+            (참고: 여기서 삭제해도 Google Drive 원본 파일은 변경되지 않습니다. 다음 '불러오기' 시 다시 나타납니다.)
+        </p>
+        <button id="btn-delete" class="btn-danger" style="width: 100%;">현재 구절 임시 삭제</button>
+
+        <div class="card sync-card" style="margin-top: 20px;">
+            <input type="url" id="gdrive-url-input" placeholder="Google Apps Script 웹 앱 URL을 붙여넣으세요">
+            <button id="btn-gdrive-sync" class="btn-success">🔄 불러오기</button>
+        </div>
+
+
+        <hr style="margin: 20px 0; border-color: var(--border-color);">
+        <h3 style="text-align: center;">로컬에만 임시로 구절 추가하기</h3>
+        <div class="add-controls">
+            <button id="btn-toggle-add" class="btn-primary">➕ 새 구절 추가</button>
+            <button id="btn-toggle-bulk-add" class="btn-primary">🗂️ 한 번에 여러 구절 추가</button>
+        </div>
+
+        <div class="card add-form" id="add-form">
+            <h3>새 구절 추가 (로컬)</h3>
+           <div class="form-group">
+               <input type="text" id="input-book" placeholder="성경 (예: 창)" required>
+               <input type="number" id="input-chapter" placeholder="장" required>
+               <input type="text" id="input-verse" placeholder="절 (예: 1 또는 1-3)" required>
+           </div>
+           <textarea id="input-text" placeholder="말씀 내용을 입력하세요..." required></textarea>
+           <div class="form-actions">
+               <button id="btn-cancel-add" class="btn">취소</button>
+               <button id="btn-save" class="btn-primary">저장하기</button>
+           </div>
+       </div>
+
+       <div class="card bulk-add-form" id="bulk-add-form">
+           <h3>한 번에 여러 구절 추가 (로컬)</h3>
+           <p class="instructions">
+               형식: <b>[성경] [장]:[절] [내용]</b> (한 줄에 한 구절씩)<br>
+               예: 창세기 1:1 태초에 하나님이 천지를 창조하시니라
+           </p>
+           <textarea id="bulk-input-text" placeholder="이곳에 구절을 붙여넣으세요..."></textarea>
+           <div class="bulk-options">
+               <div>
+                   <input type="checkbox" id="check-overwrite">
+                   <label for="check-overwrite">기존 로컬 구절 덮어쓰기</label>
+               </div>
+               <div class="form-actions" style="margin: 0;">
+                   <button id="btn-bulk-cancel" class="btn">취소</button>
+                   <button id="btn-bulk-save" class="btn-primary">저장하기</button>
+               </div>
+           </div>
+       </div>
+    </div>
+
+    <script>
+        // --- 앱 로직 스크립트 ---
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- 1. DOM 요소 가져오기 ---
+            const verseReferenceEl = document.getElementById('verse-reference');
+            const verseTextEl = document.getElementById('verse-text');
+            const btnPrev = document.getElementById('btn-prev');
+            const btnNext = document.getElementById('btn-next');
+            const btnDelete = document.getElementById('btn-delete');
+            const btnDarkMode = document.getElementById('btn-dark-mode');
+            const gdriveUrlInput = document.getElementById('gdrive-url-input');
+            const btnGdriveSync = document.getElementById('btn-gdrive-sync');
+            const btnToggleAdd = document.getElementById('btn-toggle-add');
+            const btnToggleBulkAdd = document.getElementById('btn-toggle-bulk-add');
+            const addControls = document.querySelector('.add-controls');
+            const addForm = document.getElementById('add-form');
+            const btnCancelAdd = document.getElementById('btn-cancel-add');
+            const btnSave = document.getElementById('btn-save');
+            const inputBook = document.getElementById('input-book');
+            const inputChapter = document.getElementById('input-chapter');
+            const inputVerse = document.getElementById('input-verse');
+            const inputText = document.getElementById('input-text');
+            const bulkAddForm = document.getElementById('bulk-add-form');
+            const bulkInputText = document.getElementById('bulk-input-text');
+            const btnBulkSave = document.getElementById('btn-bulk-save');
+            const btnBulkCancel = document.getElementById('btn-bulk-cancel');
+            const checkOverwrite = document.getElementById('check-overwrite');
+
+            // --- 2. 상태 변수 ---
+            let verses = [];
+            let currentVerseIndex = 0;
+
+            // --- 3. Google Apps Script 함수 ---
+            async function fetchVersesFromAppScript() {
+                const appScriptUrl = gdriveUrlInput.value.trim();
+                if (!appScriptUrl) { alert('Google Apps Script 웹 앱 URL을 입력해주세요.'); return; }
+                if (!appScriptUrl.startsWith("https://script.google.com/")) { alert("올바른 Google Apps Script 웹 앱 URL이 아닌 것 같습니다."); return; }
+
+                btnGdriveSync.disabled = true; btnGdriveSync.textContent = '불러오는 중...';
+                try {
+                    const response = await fetch(appScriptUrl);
+                    if (!response.ok) throw new Error(`HTTP 상태: ${response.status}`);
+                    const textData = await response.text();
+                    if (textData.startsWith("오류:")) throw new Error(textData);
+
+                    // 성경 앱 파싱 로직
+                    const regex = /^(.+?)\s+(\d+):(\d+(?:-\d+)?)\s+(.+)$/gm;
+                    const newVerses = [];
+                    const lines = textData.split('\n');
+                    for (const line of lines) {
+                        if (line.trim() === '') continue;
+                        regex.lastIndex = 0;
+                        const match = regex.exec(line.trim());
+                        if (match) {
+                            newVerses.push({
+                                book: match[1].trim(),
+                                chapter: match[2].trim(),
+                                verse: match[3].trim(),
+                                text: match[4].trim()
+                            });
+                        }
+                    }
+                    verses = newVerses; currentVerseIndex = 0;
+                    saveVersesToLocal();
+                    localStorage.setItem('gdriveBibleAppScriptUrl', appScriptUrl); // 로컬 스토리지 키 구분
+                    alert(`${verses.length}개의 구절을 성공적으로 불러왔습니다.`);
+                    renderCurrentVerse();
+                } catch (error) {
+                    console.error('Apps Script 동기화 오류:', error);
+                    alert('데이터를 불러오는 중 오류가 발생했습니다.\n' + error.message);
+                } finally {
+                    btnGdriveSync.disabled = false; btnGdriveSync.textContent = '🔄 불러오기';
+                }
+            }
+
+            // --- 4. 로컬 저장소 및 렌더링 함수 ---
+            function loadVersesFromLocal() {
+                const storedVerses = localStorage.getItem('bibleVerses'); // 로컬 스토리지 키 구분
+                if (storedVerses) verses = JSON.parse(storedVerses);
+                const storedIndex = localStorage.getItem('currentBibleVerseIndex'); // 로컬 스토리지 키 구분
+                currentVerseIndex = storedIndex ? parseInt(storedIndex, 10) : 0;
+                if (verses.length === 0 || currentVerseIndex >= verses.length) currentVerseIndex = 0;
+            }
+            function saveVersesToLocal() {
+                localStorage.setItem('bibleVerses', JSON.stringify(verses));
+                localStorage.setItem('currentBibleVerseIndex', currentVerseIndex);
+            }
+            function isVerseDuplicate(book, chapter, verse) {
+                const k = `${book.trim()}|${chapter.trim()}|${verse.trim()}`;
+                return verses.some(v => `${v.book.trim()}|${v.chapter.trim()}|${v.verse.trim()}` === k);
+            }
+            function renderCurrentVerse() {
+                if (verses.length === 0) {
+                    verseReferenceEl.textContent = 'Apps Script URL을 입력하고 동기화 해주세요.';
+                    verseTextEl.textContent = '또는 아래의 로컬 추가 버튼을 사용하세요.';
+                    btnPrev.disabled = true; btnNext.disabled = true; btnDelete.disabled = true;
+                    return;
+                }
+                btnPrev.disabled = false; btnNext.disabled = false; btnDelete.disabled = false;
+                const verse = verses[currentVerseIndex];
+                verseReferenceEl.textContent = `${verse.book} ${verse.chapter}:${verse.verse}`;
+                verseTextEl.textContent = verse.text;
+            }
+            function showForm(formToShow) {
+                addForm.classList.remove('active'); bulkAddForm.classList.remove('active');
+                if (formToShow) {
+                    formToShow.classList.add('active'); addControls.style.display = 'none';
+                } else {
+                    addControls.style.display = 'flex';
+                }
+            }
+            function clearAddForm() { inputBook.value = ''; inputChapter.value = ''; inputVerse.value = ''; inputText.value = ''; }
+            function clearBulkAddForm() { bulkInputText.value = ''; checkOverwrite.checked = false; }
+
+            // --- 5. 다크 모드 관리 ---
+            function setDarkMode(isDark) {
+                if (isDark) {
+                    document.body.classList.add('dark-mode'); btnDarkMode.textContent = '☀️ 라이트 모드';
+                    localStorage.setItem('darkModeBible', 'enabled'); // 로컬 스토리지 키 구분
+                } else {
+                    document.body.classList.remove('dark-mode'); btnDarkMode.textContent = '🌙 다크 모드';
+                    localStorage.setItem('darkModeBible', 'disabled');
+                }
+            }
+
+            // --- 6. 이벤트 리스너 ---
+            btnGdriveSync.addEventListener('click', fetchVersesFromAppScript);
+            btnNext.addEventListener('click', () => {
+                if (verses.length > 0) { currentVerseIndex = (currentVerseIndex + 1) % verses.length; saveVersesToLocal(); renderCurrentVerse(); }
+            });
+            btnPrev.addEventListener('click', () => {
+                if (verses.length > 0) { currentVerseIndex = (currentVerseIndex - 1 + verses.length) % verses.length; saveVersesToLocal(); renderCurrentVerse(); }
+            });
+            btnDelete.addEventListener('click', () => {
+                if (verses.length === 0) return;
+                const verse = verses[currentVerseIndex];
+                if (confirm(`[${verse.book} ${verse.chapter}:${verse.verse}]\n이 구절을 임시로 삭제하시겠습니까?`)) {
+                    verses.splice(currentVerseIndex, 1);
+                    if (currentVerseIndex >= verses.length) currentVerseIndex = 0;
+                    saveVersesToLocal(); renderCurrentVerse();
+                }
+            });
+            btnDarkMode.addEventListener('click', () => { setDarkMode(!document.body.classList.contains('dark-mode')); });
+            btnToggleAdd.addEventListener('click', () => showForm(addForm));
+            btnCancelAdd.addEventListener('click', () => { clearAddForm(); showForm(null); });
+            btnSave.addEventListener('click', () => {
+                const book = inputBook.value.trim(); const chapter = inputChapter.value.trim(); const verse = inputVerse.value.trim(); const text = inputText.value.trim();
+                if (!book || !chapter || !verse || !text) { alert('모든 필드를 입력해주세요.'); return; }
+                if (isVerseDuplicate(book, chapter, verse)) { alert(`[${book} ${chapter}:${verse}]\n이미 등록된 구절입니다.`); return; }
+                verses.push({ book, chapter, verse, text }); currentVerseIndex = verses.length - 1;
+                saveVersesToLocal(); renderCurrentVerse(); clearAddForm(); showForm(null);
+            });
+            btnToggleBulkAdd.addEventListener('click', () => showForm(bulkAddForm));
+            btnBulkCancel.addEventListener('click', () => { clearBulkAddForm(); showForm(null); });
+            btnBulkSave.addEventListener('click', () => {
+                const rawText = bulkInputText.value.trim(); if (!rawText) { alert('추가할 구절을 입력해주세요.'); return; }
+                const regex = /^(.+?)\s+(\d+):(\d+(?:-\d+)?)\s+(.+)$/gm;
+                const newVerses = []; let parseErrors = 0; const lines = rawText.split('\n');
+                for (const line of lines) {
+                    if (line.trim() === '') continue;
+                    regex.lastIndex = 0; match = regex.exec(line.trim());
+                    if (match) newVerses.push({ book: match[1].trim(), chapter: match[2].trim(), verse: match[3].trim(), text: match[4].trim() });
+                    else { console.warn('형식 오류:', line); parseErrors++; }
+                }
+                if (newVerses.length === 0 && parseErrors > 0) { alert('형식에 맞는 구절을 찾지 못했습니다.'); return; }
+                let addedCount = 0; let skippedCount = 0;
+                if (checkOverwrite.checked) {
+                    const uniqueVerses = []; const seen = new Set();
+                    for (const v of newVerses) {
+                        const key = `${v.book.trim()}|${v.chapter.trim()}|${v.verse.trim()}`;
+                        if (!seen.has(key)) { uniqueVerses.push(v); seen.add(key); addedCount++; } else skippedCount++;
+                    }
+                    verses = uniqueVerses; currentVerseIndex = 0;
+                } else {
+                    const versesToAdd = [];
+                    for (const v of newVerses) {
+                        if (isVerseDuplicate(v.book, v.chapter, v.verse) || versesToAdd.some(b => b.book === v.book && b.chapter === v.chapter && b.verse === v.verse)) skippedCount++;
+                        else { versesToAdd.push(v); addedCount++; }
+                    }
+                    verses = verses.concat(versesToAdd);
+                }
+                saveVersesToLocal(); renderCurrentVerse();
+                let msg = `총 ${addedCount}개의 구절을 (로컬에) 저장했습니다.`;
+                if (skippedCount > 0) msg += `\n(${skippedCount}개 중복 건너뜀)`;
+                if (parseErrors > 0) msg += `\n(${parseErrors}개 형식 오류 건너뜀)`;
+                alert(msg); clearBulkAddForm(); showForm(null);
+            });
+
+            // --- 7. 앱 초기화 ---
+            function initialize() {
+                setDarkMode(localStorage.getItem('darkModeBible') === 'enabled'); // 로컬 스토리지 키 구분
+                const savedUrl = localStorage.getItem('gdriveBibleAppScriptUrl'); // 로컬 스토리지 키 구분
+                if (savedUrl) { gdriveUrlInput.value = savedUrl; fetchVersesFromAppScript(); }
+                else { loadVersesFromLocal(); renderCurrentVerse(); }
+            }
+            initialize();
+        });
+        // --- 앱 로직 끝 ---
+    </script>
+
+    <script>
+        if ('serviceWorker' in navigator) {
+          window.addEventListener('load', () => {
+            navigator.serviceWorker.register('./sw_bible.js').then(registration => { // sw_bible.js 로 변경
+              console.log('SW registered: ', registration);
+            }).catch(registrationError => {
+              console.log('SW registration failed: ', registrationError);
+            });
+          });
+        }
+    </script>
+
+</body>
+</html>
